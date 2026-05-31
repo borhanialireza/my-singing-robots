@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Robot Controller</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Bebas+Neue&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0a0a0a;
+      --surface: #111;
+      --surface2: #181818;
+      --border: #222;
+      --border2: #2e2e2e;
+      --text: #f0f0ee;
+      --muted: #555;
+      --dim: #2a2a2a;
+    }
+    body { background: var(--bg); color: var(--text); font-family: 'DM Sans', sans-serif; min-height: 100vh; padding: 2rem; max-width: 900px; margin: 0 auto; }
+
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+    h1 { font-family: 'Bebas Neue', sans-serif; font-size: 32px; letter-spacing: 0.05em; }
+    .connect-btn { font-family: 'DM Mono', monospace; font-size: 11px; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--border2); background: var(--surface); color: var(--muted); cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all 0.15s; }
+    .connect-btn:hover { border-color: #444; color: var(--text); }
+    .connect-btn.connected { border-color: #c8f560; color: #c8f560; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); transition: background 0.3s; flex-shrink: 0; }
+    .dot.on { background: #c8f560; }
+    .no-serial { font-family: 'DM Mono', monospace; font-size: 11px; color: #e24b4a; margin-top: 6px; text-align: right; }
+
+    
+    .bpm-bar { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 1.25rem 2rem; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 2rem; }
+    .bpm-left { display: flex; align-items: baseline; gap: 12px; }
+    .bpm-number { font-family: 'Bebas Neue', sans-serif; font-size: 72px; line-height: 1; color: #c8f560; }
+    .bpm-label { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; }
+    .bpm-track { flex: 1; height: 4px; background: var(--dim); border-radius: 2px; }
+    .bpm-fill { height: 100%; background: #c8f560; border-radius: 2px; transition: width 0.1s; }
+    .bpm-range { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-top: 6px; }
+
+    
+    .seq-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem; }
+    .seq-header { display: grid; grid-template-columns: 100px 90px repeat(4, 1fr); gap: 10px; margin-bottom: 10px; padding: 0 2px; }
+    .seq-header-cell { font-family: 'DM Mono', monospace; font-size: 9px; color: var(--muted); text-align: center; letter-spacing: 0.1em; text-transform: uppercase; }
+
+    .robot-row {
+      display: grid;
+      grid-template-columns: 100px 90px repeat(4, 1fr);
+      gap: 10px;
+      align-items: center;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      transition: border-color 0.2s, background 0.2s;
+      margin-bottom: 8px;
+    }
+    .robot-row:last-child { margin-bottom: 0; }
+    .robot-row.active {
+      border-color: var(--rc);
+      background: color-mix(in srgb, var(--rc) 5%, transparent);
+    }
+
+    .robot-label { font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 0.05em; color: var(--rc); }
+
+    
+    .pitch-mini { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .pitch-mini-num { font-family: 'Bebas Neue', sans-serif; font-size: 20px; line-height: 1; color: var(--rc); margin-top: -4px; }
+
+    
+    .beat-box {
+      height: 52px; border-radius: 8px; border: 1px solid var(--border2);
+      background: var(--surface2); display: flex; align-items: center; justify-content: center;
+      font-family: 'DM Mono', monospace; font-size: 16px; color: var(--dim);
+      transition: all 0.1s;
+    }
+    .beat-box.on { background: color-mix(in srgb, var(--rc) 20%, transparent); border-color: var(--rc); color: var(--rc); }
+    .beat-box.playing { box-shadow: 0 0 0 2px var(--rc); transform: scaleY(1.06); }
+    .beat-box.on.playing { background: color-mix(in srgb, var(--rc) 40%, transparent); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Robot Controller</h1>
+  <div>
+    <button class="connect-btn" id="connectBtn" onclick="toggleSerial()">
+      <span class="dot" id="dot"></span>Connect serial
+    </button>
+    <div class="no-serial" id="noSerialMsg" style="display:none">Chrome or Edge only</div>
+  </div>
+</header>
+
+<div class="bpm-bar">
+  <div class="bpm-left">
+    <div class="bpm-number" id="bpmNum">120</div>
+    <div class="bpm-label">BPM</div>
+  </div>
+  <div style="flex:1">
+    <div class="bpm-track"><div class="bpm-fill" id="bpmFill" style="width:50%"></div></div>
+    <div class="bpm-range"><span>40</span><span>200</span></div>
+  </div>
+</div>
+
+<div class="seq-card">
+  <div class="seq-header">
+    <div></div>
+    <div class="seq-header-cell">pitch</div>
+    <div class="seq-header-cell">beat 1</div>
+    <div class="seq-header-cell">beat 2</div>
+    <div class="seq-header-cell">beat 3</div>
+    <div class="seq-header-cell">beat 4</div>
+  </div>
+  <div id="seqRows"></div>
+</div>
+
+<script>
+  const ROBOT_COLORS = ['#f5c518', '#4a9eff', '#ff4a4a', '#4aff91'];
+  const ROBOT_NAMES  = ['Robot 1', 'Robot 2', 'Robot 3', 'Robot 4'];
+
+  const robots  = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  const pitches = [50,50,50,50];
+  let currentRobot = 0;
+  let currentBeat  = -1;
+  let port = null;
+
+  const seqRows = document.getElementById('seqRows');
+  for (let r = 0; r < 4; r++) {
+    const color = ROBOT_COLORS[r];
+    let beats = '';
+    for (let b = 0; b < 4; b++) {
+      beats += `<div class="beat-box" id="bb${r}b${b}" style="--rc:${color}">0</div>`;
+    }
+    seqRows.innerHTML += `
+      <div class="robot-row" id="rr${r}" style="--rc:${color}">
+        <div class="robot-label">${ROBOT_NAMES[r]}</div>
+        <div class="pitch-mini">
+          <svg width="80" height="46" viewBox="0 0 80 46">
+            <path d="M 5 42 A 35 35 0 0 1 75 42" fill="none" stroke="#1e1e1e" stroke-width="6" stroke-linecap="round"/>
+            <path id="pa${r}" d="M 5 42 A 35 35 0 0 1 75 42" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-dasharray="110" stroke-dashoffset="55"/>
+            <circle id="pd${r}" cx="40" cy="7" r="3.5" fill="${color}" opacity="1"/>
+          </svg>
+          <div class="pitch-mini-num" id="pn${r}">50</div>
+        </div>
+        ${beats}
+      </div>`;
+  }
+
+  function setBPM(v) {
+    v = Math.max(40, Math.min(200, v));
+    document.getElementById('bpmNum').textContent = v;
+    document.getElementById('bpmFill').style.width = ((v - 40) / 160 * 100) + '%';
+  }
+
+  function setPitch(r, v) {
+    v = Math.max(0, Math.min(100, v));
+    pitches[r] = v;
+    document.getElementById('pn' + r).textContent = v;
+    const offset = 110 - (v / 100) * 110;
+    document.getElementById('pa' + r).style.strokeDashoffset = offset;
+    const angle = Math.PI + (v / 100) * Math.PI;
+    const cx = 40 + 35 * Math.cos(angle);
+    const cy = 42 + 35 * Math.sin(angle);
+    const dot = document.getElementById('pd' + r);
+    dot.setAttribute('cx', cx);
+    dot.setAttribute('cy', cy);
+    dot.setAttribute('opacity', v > 0 ? '1' : '0');
+  }
+
+  function updateBeat(r, b) {
+    const el = document.getElementById(`bb${r}b${b}`);
+    if (!el) return;
+    const isOn = robots[r][b] === 1;
+    const isPlaying = b === currentBeat;
+    el.textContent = robots[r][b];
+    el.className = 'beat-box' + (isOn ? ' on' : '') + (isPlaying ? ' playing' : '');
+  }
+
+  function setRobotState(r, arr) {
+    for (let b = 0; b < 4; b++) {
+      robots[r][b] = arr[b];
+      updateBeat(r, b);
+    }
+  }
+
+  function setBeat(b) {
+    const prev = currentBeat;
+    currentBeat = b;
+    for (let r = 0; r < 4; r++) {
+      if (prev >= 0) updateBeat(r, prev);
+      updateBeat(r, b);
+    }
+  }
+
+  function setActiveRobot(r) {
+    currentRobot = r;
+    for (let i = 0; i < 4; i++) {
+      const row = document.getElementById('rr' + i);
+      row.className = 'robot-row' + (i === r ? ' active' : '');
+    }
+  }
+
+  function parseLine(line) {
+    line = line.trim();
+    const bm = line.match(/^BPM:\s*(\d+)/);
+    if (bm) { setBPM(parseInt(bm[1])); return; }
+    const pm = line.match(/^Pitch:\s*(\d+)/);
+    if (pm) { setPitch(currentRobot, parseInt(pm[1])); return; }
+    const beatm = line.match(/^Beat:\s*(\d+)/);
+    if (beatm) { setBeat(parseInt(beatm[1])); return; }
+    const rm = line.match(/^Switched to Robot\s*(\d+)/);
+    if (rm) { setActiveRobot(parseInt(rm[1]) - 1); return; }
+    const sm = line.match(/^Robot\s*(\d+):\s*\[([0-9,\s]+)\]/);
+    if (sm) {
+      const r = parseInt(sm[1]) - 1;
+      const arr = sm[2].split(',').map(s => parseInt(s.trim()));
+      setRobotState(r, arr);
+    }
+  }
+
+  async function readLoop() {
+    const decoder = new TextDecoderStream();
+    port.readable.pipeTo(decoder.writable);
+    const reader = decoder.readable.getReader();
+    let buf = '';
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        lines.forEach(parseLine);
+      }
+    } catch(e) {}
+  }
+
+  async function toggleSerial() {
+    if (port) {
+      try { await port.close(); } catch(e) {}
+      port = null;
+      document.getElementById('connectBtn').className = 'connect-btn';
+      document.getElementById('connectBtn').innerHTML = '<span class="dot"></span>Connect serial';
+      return;
+    }
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      document.getElementById('connectBtn').className = 'connect-btn connected';
+      document.getElementById('connectBtn').innerHTML = '<span class="dot on"></span>Connected';
+      readLoop();
+    } catch(e) {}
+  }
+
+  if (!navigator.serial) {
+    document.getElementById('noSerialMsg').style.display = 'block';
+    document.getElementById('connectBtn').disabled = true;
+  }
+
+  setBPM(120);
+  for (let r = 0; r < 4; r++) setPitch(r, 50);
+  setActiveRobot(0);
+</script>
+</body>
+</html>
